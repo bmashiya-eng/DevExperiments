@@ -1,0 +1,2 @@
+Main-Class: EsqlScan
+Class-Path: esql-plugin-3.5.0.jar

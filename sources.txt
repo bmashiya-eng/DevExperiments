@@ -1,0 +1,8 @@
+stubs/org/sonar/api/batch/fs/InputFile.java
+stubs/org/sonar/api/config/Configuration.java
+stubs/org/sonar/api/utils/log/Logger.java
+stubs/org/sonar/api/utils/log/Loggers.java
+stubs/org/sonar/check/Priority.java
+stubs/org/sonar/check/Rule.java
+stubs/org/sonar/check/RuleProperty.java
+src/EsqlScan.java
