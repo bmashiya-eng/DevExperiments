@@ -1,0 +1,534 @@
+import com.exxeta.iss.sonar.esql.api.EsqlCheck;
+import com.exxeta.iss.sonar.esql.api.tree.ProgramTree;
+import com.exxeta.iss.sonar.esql.api.tree.Tree;
+import com.exxeta.iss.sonar.esql.api.visitors.EsqlVisitorContext;
+import com.exxeta.iss.sonar.esql.api.visitors.FileIssue;
+import com.exxeta.iss.sonar.esql.api.visitors.Issue;
+import com.exxeta.iss.sonar.esql.api.visitors.IssueLocation;
+import com.exxeta.iss.sonar.esql.api.visitors.LineIssue;
+import com.exxeta.iss.sonar.esql.api.visitors.PreciseIssue;
+import com.exxeta.iss.sonar.esql.check.CheckList;
+import com.exxeta.iss.sonar.esql.parser.EsqlParserBuilder;
+import com.sonar.sslr.api.RecognitionException;
+import com.sonar.sslr.api.typed.ActionParser;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.net.URI;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.sonar.api.batch.fs.InputFile;
+import org.sonar.api.config.Configuration;
+import org.sonar.check.Rule;
+
+/**
+ * Runs the checks of the EXXETA sonar-esql-plugin (esql-plugin-x.y.z.jar) over .esql files
+ * without a SonarQube server, and writes the findings in Sonar's "Generic Issue" format, ready
+ * for sonar.externalIssuesReportPaths (SonarCloud / SonarQube external analyzer reports).
+ *
+ * Usage: java -cp out:esql-plugin.jar EsqlScan [options]   (see printUsage)
+ */
+public final class EsqlScan {
+
+  private static final String ENGINE_ID = "esql";
+  private static final String RULE_RESOURCES = "/org/sonar/l10n/esql/rules/esql/";
+
+  // ------------------------------------------------------------------ options
+  private final List<Path> sources = new ArrayList<>();
+  private Path baseDir = Paths.get("").toAbsolutePath().normalize();
+  private Path out = Paths.get("esql-generic-issues.json");
+  private String profile = "sonar-way";
+  private Set<String> includeRules = new HashSet<>();
+  private Set<String> excludeRules = new HashSet<>();
+  private Set<String> excludeDirs = new HashSet<>(Arrays.asList(".git", "node_modules", "target", "bin", "obj"));
+  private Charset encoding = StandardCharsets.UTF_8;
+  private boolean strict = false;
+  private boolean verbose = false;
+
+  // ------------------------------------------------------------------ state
+  private final ActionParser<?> parser = EsqlParserBuilder.createParser();
+  private final Map<String, Class<?>> checkClassesByKey = new LinkedHashMap<>();
+  private final Map<String, Map<String, String>> metadataByKey = new LinkedHashMap<>();
+  private final List<String> jsonIssues = new ArrayList<>();
+  private final Map<String, Integer> countsByRule = new LinkedHashMap<>();
+  private int filesScanned = 0;
+  private int filesFailed = 0;
+
+  public static void main(String[] args) throws Exception {
+    EsqlScan scan = new EsqlScan();
+    if (!scan.parseArgs(args)) {
+      System.exit(2);
+    }
+    System.exit(scan.run());
+  }
+
+  // ------------------------------------------------------------------ CLI
+  private boolean parseArgs(String[] a) {
+    for (int i = 0; i < a.length; i++) {
+      String k = a[i];
+      switch (k) {
+        case "--src": sources.add(Paths.get(need(a, ++i, k))); break;
+        case "--base-dir": baseDir = Paths.get(need(a, ++i, k)).toAbsolutePath().normalize(); break;
+        case "--out": out = Paths.get(need(a, ++i, k)); break;
+        case "--profile": profile = need(a, ++i, k).toLowerCase(Locale.ROOT); break;
+        case "--rules": includeRules.addAll(split(need(a, ++i, k))); break;
+        case "--exclude-rules": excludeRules.addAll(split(need(a, ++i, k))); break;
+        case "--exclude-dirs": excludeDirs.addAll(split(need(a, ++i, k))); break;
+        case "--encoding": encoding = Charset.forName(need(a, ++i, k)); break;
+        case "--strict": strict = true; break;
+        case "--verbose": verbose = true; break;
+        case "-h": case "--help": printUsage(); return false;
+        default:
+          System.err.println("Unknown option: " + k);
+          printUsage();
+          return false;
+      }
+    }
+    if (!"sonar-way".equals(profile) && !"all".equals(profile)) {
+      System.err.println("--profile must be 'sonar-way' or 'all'");
+      return false;
+    }
+    if (sources.isEmpty()) {
+      sources.add(baseDir);
+    }
+    return true;
+  }
+
+  private static String need(String[] a, int i, String opt) {
+    if (i >= a.length) {
+      throw new IllegalArgumentException("Missing value for " + opt);
+    }
+    return a[i];
+  }
+
+  private static List<String> split(String s) {
+    List<String> r = new ArrayList<>();
+    for (String p : s.split(",")) {
+      if (!p.trim().isEmpty()) {
+        r.add(p.trim());
+      }
+    }
+    return r;
+  }
+
+  private static void printUsage() {
+    System.err.println(String.join("\n",
+        "EsqlScan - run the ESQL plugin checks and emit Sonar Generic Issue JSON",
+        "  --src <dir|file>        folder (or .esql file) to scan; repeatable; default: --base-dir",
+        "  --base-dir <dir>        project root; issue paths are made relative to it (default: cwd)",
+        "  --out <file>            output file (default: esql-generic-issues.json)",
+        "  --profile <p>           sonar-way (default) | all",
+        "  --rules <k1,k2>         only run these rule keys (e.g. Eval,UnusedVariable)",
+        "  --exclude-rules <k,..>  skip these rule keys",
+        "  --exclude-dirs <d,..>   directory names to skip (default: .git,node_modules,target,bin,obj)",
+        "  --encoding <cs>         source encoding (default UTF-8)",
+        "  --strict                exit 1 if any file could not be parsed/analysed",
+        "  --verbose               print every issue"));
+  }
+
+  // ------------------------------------------------------------------ main flow
+  private int run() throws Exception {
+    loadChecks();
+    if (checkClassesByKey.isEmpty()) {
+      System.err.println("No rules selected - nothing to do.");
+      return 2;
+    }
+    System.err.println("Rules active: " + checkClassesByKey.size() + " (profile=" + profile + ")");
+
+    List<Path> files = new ArrayList<>();
+    for (Path s : sources) {
+      collect(s.toAbsolutePath().normalize(), files);
+    }
+    Collections.sort(files);
+    System.err.println("ESQL files found: " + files.size());
+
+    for (Path f : files) {
+      scanFile(f);
+    }
+
+    Path parent = out.toAbsolutePath().getParent();
+    if (parent != null) {
+      Files.createDirectories(parent);
+    }
+    StringBuilder sb = new StringBuilder("{\n  \"issues\": [");
+    for (int i = 0; i < jsonIssues.size(); i++) {
+      sb.append(i == 0 ? "\n" : ",\n").append(jsonIssues.get(i));
+    }
+    sb.append(jsonIssues.isEmpty() ? "]\n}\n" : "\n  ]\n}\n");
+    Files.write(out, sb.toString().getBytes(StandardCharsets.UTF_8));
+
+    System.err.println("Scanned " + filesScanned + " file(s), " + jsonIssues.size() + " issue(s), "
+        + filesFailed + " file(s) with analysis errors -> " + out.toAbsolutePath());
+    for (Map.Entry<String, Integer> e : countsByRule.entrySet()) {
+      System.err.println(String.format("  %-45s %d", e.getKey(), e.getValue()));
+    }
+    return (strict && filesFailed > 0) ? 1 : 0;
+  }
+
+  private void collect(Path p, List<Path> files) throws IOException {
+    if (Files.isRegularFile(p)) {
+      if (isEsql(p)) {
+        files.add(p);
+      }
+      return;
+    }
+    if (!Files.isDirectory(p)) {
+      System.err.println("WARN source not found: " + p);
+      return;
+    }
+    Files.walkFileTree(p, new SimpleFileVisitor<Path>() {
+      @Override
+      public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+        Path name = dir.getFileName();
+        return (!dir.equals(p) && name != null && excludeDirs.contains(name.toString()))
+            ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+      }
+
+      @Override
+      public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+        if (isEsql(file)) {
+          files.add(file);
+        }
+        return FileVisitResult.CONTINUE;
+      }
+    });
+  }
+
+  private static boolean isEsql(Path p) {
+    return p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".esql");
+  }
+
+  // ------------------------------------------------------------------ rules
+  private void loadChecks() throws IOException {
+    Set<String> sonarWay = new HashSet<>();
+    if ("sonar-way".equals(profile)) {
+      String json = readResource(RULE_RESOURCES + "Sonar_way_profile.json");
+      Matcher m = Pattern.compile("\"ruleKeys\"\\s*:\\s*\\[(.*?)\\]", Pattern.DOTALL).matcher(json);
+      if (m.find()) {
+        Matcher k = Pattern.compile("\"([^\"]+)\"").matcher(m.group(1));
+        while (k.find()) {
+          sonarWay.add(k.group(1));
+        }
+      }
+    }
+    for (Class<?> c : CheckList.getChecks()) {
+      Rule rule = c.getAnnotation(Rule.class);
+      if (rule == null || rule.key().isEmpty()) {
+        continue;
+      }
+      String key = rule.key();
+      if (!includeRules.isEmpty() ? !includeRules.contains(key)
+          : ("sonar-way".equals(profile) && !sonarWay.contains(key) && !"ParsingError".equals(key))) {
+        continue;
+      }
+      if (excludeRules.contains(key)) {
+        continue;
+      }
+      checkClassesByKey.put(key, c);
+      metadataByKey.put(key, loadMetadata(key));
+    }
+  }
+
+  private static String readResource(String path) throws IOException {
+    InputStream in = EsqlScan.class.getResourceAsStream(path);
+    if (in == null) {
+      throw new IOException("Resource not found in plugin jar: " + path);
+    }
+    try (InputStream i = in) {
+      java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+      byte[] buf = new byte[8192];
+      int n;
+      while ((n = i.read(buf)) > 0) {
+        bos.write(buf, 0, n);
+      }
+      return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+    }
+  }
+
+  /** The plugin's rule metadata files are flat enough to read the few fields we need with regexes. */
+  private static Map<String, String> loadMetadata(String key) {
+    Map<String, String> m = new LinkedHashMap<>();
+    try {
+      String json = readResource(RULE_RESOURCES + key + ".json");
+      for (String f : new String[] {"title", "type", "defaultSeverity", "constantCost"}) {
+        Matcher x = Pattern.compile("\"" + f + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(json);
+        if (x.find()) {
+          m.put(f, x.group(1).replace("\\/", "/").replace("\\\"", "\"").replace("\\\\", "\\"));
+        }
+      }
+    } catch (IOException e) {
+      // no metadata: defaults apply
+    }
+    return m;
+  }
+
+  private String meta(String key, String field, String dflt) {
+    Map<String, String> m = metadataByKey.get(key);
+    return (m != null && m.containsKey(field)) ? m.get(field) : dflt;
+  }
+
+  private String severityOf(String key) {
+    String s = meta(key, "defaultSeverity", "Major").toUpperCase(Locale.ROOT);
+    return Arrays.asList("BLOCKER", "CRITICAL", "MAJOR", "MINOR", "INFO").contains(s) ? s : "MAJOR";
+  }
+
+  private String typeOf(String key) {
+    String t = meta(key, "type", "CODE_SMELL").toUpperCase(Locale.ROOT);
+    if ("SECURITY_HOTSPOT".equals(t)) {
+      return "VULNERABILITY"; // the generic format has no hotspot type
+    }
+    return Arrays.asList("BUG", "VULNERABILITY", "CODE_SMELL").contains(t) ? t : "CODE_SMELL";
+  }
+
+  private String titleOf(String key) {
+    return meta(key, "title", key);
+  }
+
+  private Integer effortMinutesOf(String key) {
+    String c = meta(key, "constantCost", "").trim().toLowerCase(Locale.ROOT);
+    try {
+      int n = Integer.parseInt(c.replaceAll("[^0-9]", ""));
+      return c.endsWith("h") ? n * 60 : c.endsWith("d") ? n * 8 * 60 : n;
+    } catch (NumberFormatException e) {
+      return null;
+    }
+  }
+
+  // ------------------------------------------------------------------ analysis of one file
+  private void scanFile(Path file) {
+    filesScanned++;
+    String rel = relativize(file);
+    String content;
+    try {
+      content = new String(Files.readAllBytes(file), encoding);
+      if (!content.isEmpty() && content.charAt(0) == '﻿') {
+        content = content.substring(1);
+      }
+    } catch (IOException e) {
+      fileFailed(rel, "cannot read file: " + e);
+      return;
+    }
+
+    ProgramTree tree;
+    try {
+      tree = (ProgramTree) (Tree) parser.parse(content);
+    } catch (RecognitionException e) {
+      fileFailed(rel, "parse error at line " + e.getLine() + ": " + e.getMessage());
+      if (checkClassesByKey.containsKey("ParsingError")) {
+        add(rel, "ParsingError", firstLine(e.getMessage()).replaceAll(":$", ""), e.getLine(), null, null, null, null);
+      }
+      return;
+    } catch (RuntimeException e) {
+      fileFailed(rel, "parser failure: " + e);
+      return;
+    }
+
+    EsqlVisitorContext ctx;
+    try {
+      ctx = new EsqlVisitorContext(tree, inputFile(file, rel, content), configuration());
+    } catch (RuntimeException e) {
+      fileFailed(rel, "cannot build analysis context: " + e);
+      return;
+    }
+
+    for (Map.Entry<String, Class<?>> e : checkClassesByKey.entrySet()) {
+      String key = e.getKey();
+      if ("ParsingError".equals(key)) {
+        continue;
+      }
+      try {
+        EsqlCheck check = (EsqlCheck) e.getValue().getDeclaredConstructor().newInstance();
+        List<Issue> issues = check.scanFile(ctx);
+        for (Issue issue : issues) {
+          record(rel, key, issue);
+        }
+      } catch (Throwable t) { // a single misbehaving rule must not abort the scan
+        Throwable c = t.getCause() != null ? t.getCause() : t;
+        System.err.println("WARN  rule " + key + " failed on " + rel + ": " + c);
+        filesFailed++;
+      }
+    }
+  }
+
+  private void fileFailed(String rel, String msg) {
+    filesFailed++;
+    System.err.println("WARN  " + rel + ": " + msg);
+  }
+
+  private void record(String rel, String key, Issue issue) {
+    if (issue instanceof PreciseIssue) {
+      PreciseIssue p = (PreciseIssue) issue;
+      IssueLocation l = p.primaryLocation();
+      String msg = l.message() != null ? l.message() : titleOf(key);
+      List<String> secondary = new ArrayList<>();
+      for (IssueLocation s : p.secondaryLocations()) {
+        secondary.add(location(rel, s.message() != null ? s.message() : "", s.startLine(), s.startLineOffset(),
+            s.endLine(), s.endLineOffset(), 6));
+      }
+      add(rel, key, msg, l.startLine(), l.startLineOffset(), l.endLine(), l.endLineOffset(), secondary);
+    } else if (issue instanceof LineIssue) {
+      LineIssue li = (LineIssue) issue;
+      add(rel, key, li.message() != null ? li.message() : titleOf(key), li.line(), null, null, null, null);
+    } else if (issue instanceof FileIssue) {
+      FileIssue fi = (FileIssue) issue;
+      add(rel, key, fi.message() != null ? fi.message() : titleOf(key), 0, null, null, null, null);
+    }
+  }
+
+  private void add(String rel, String key, String message, int line, Integer startCol, Integer endLine,
+                   Integer endCol, List<String> secondary) {
+    StringBuilder sb = new StringBuilder();
+    sb.append("    {\n");
+    sb.append("      \"engineId\": ").append(q(ENGINE_ID)).append(",\n");
+    sb.append("      \"ruleId\": ").append(q(key)).append(",\n");
+    sb.append("      \"severity\": ").append(q(severityOf(key))).append(",\n");
+    sb.append("      \"type\": ").append(q(typeOf(key))).append(",\n");
+    Integer effort = effortMinutesOf(key);
+    if (effort != null) {
+      sb.append("      \"effortMinutes\": ").append(effort).append(",\n");
+    }
+    sb.append("      \"primaryLocation\": ")
+        .append(location(rel, message, line, startCol, endLine, endCol, 6));
+    if (secondary != null && !secondary.isEmpty()) {
+      sb.append(",\n      \"secondaryLocations\": [").append(String.join(", ", secondary)).append("]");
+    }
+    sb.append("\n    }");
+    jsonIssues.add(sb.toString());
+    String label = ENGINE_ID + ":" + key;
+    countsByRule.merge(label, 1, Integer::sum);
+    if (verbose) {
+      System.err.println(rel + ":" + line + "  [" + key + "] " + message);
+    }
+  }
+
+  /** Builds a Generic-Issue "location" object; columns are 0-based as in the Sonar format. */
+  private static String location(String rel, String message, int startLine, Integer startCol, Integer endLine,
+                                 Integer endCol, int indent) {
+    StringBuilder sb = new StringBuilder("{ \"message\": ").append(q(message))
+        .append(", \"filePath\": ").append(q(rel));
+    if (startLine > 0) {
+      sb.append(", \"textRange\": { \"startLine\": ").append(startLine);
+      int el = (endLine != null && endLine >= startLine) ? endLine : startLine;
+      sb.append(", \"endLine\": ").append(el);
+      if (startCol != null && endCol != null) {
+        int sc = Math.max(0, startCol);
+        int ec = Math.max(0, endCol);
+        if (el == startLine && ec <= sc) {
+          ec = sc + 1; // Sonar rejects empty ranges
+        }
+        sb.append(", \"startColumn\": ").append(sc).append(", \"endColumn\": ").append(ec);
+      }
+      sb.append(" }");
+    }
+    return sb.append(" }").toString();
+  }
+
+  private String relativize(Path file) {
+    Path rel;
+    try {
+      rel = baseDir.relativize(file);
+    } catch (IllegalArgumentException e) {
+      rel = file; // different drive/root
+    }
+    return rel.toString().replace('\\', '/');
+  }
+
+  private static String firstLine(String s) {
+    if (s == null) {
+      return "";
+    }
+    int i = s.indexOf('\n');
+    return (i < 0 ? s : s.substring(0, i)).trim();
+  }
+
+  private static String q(String s) {
+    StringBuilder sb = new StringBuilder("\"");
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      switch (c) {
+        case '"': sb.append("\\\""); break;
+        case '\\': sb.append("\\\\"); break;
+        case '\n': sb.append("\\n"); break;
+        case '\r': sb.append("\\r"); break;
+        case '\t': sb.append("\\t"); break;
+        default:
+          if (c < 0x20) {
+            sb.append(String.format("\\u%04x", (int) c));
+          } else {
+            sb.append(c);
+          }
+      }
+    }
+    return sb.append('"').toString();
+  }
+
+  // ------------------------------------------------------------------ Sonar API stand-ins
+  private static InputFile inputFile(Path file, String rel, String content) {
+    URI uri = file.toUri();
+    String name = file.getFileName().toString();
+    InvocationHandler h = (proxy, m, args) -> {
+      switch (m.getName()) {
+        case "contents": return content;
+        case "filename": return name;
+        case "relativePath": return rel;
+        case "uri": return uri;
+        case "toString": return rel;
+        case "hashCode": return rel.hashCode();
+        case "equals": return proxy == args[0];
+        default: throw new UnsupportedOperationException("InputFile." + m.getName());
+      }
+    };
+    return (InputFile) Proxy.newProxyInstance(EsqlScan.class.getClassLoader(), new Class<?>[] {InputFile.class}, h);
+  }
+
+  private static Configuration configuration() {
+    InvocationHandler h = (proxy, m, args) -> emptyValue(m);
+    return (Configuration) Proxy.newProxyInstance(EsqlScan.class.getClassLoader(),
+        new Class<?>[] {Configuration.class}, h);
+  }
+
+  private static Object emptyValue(Method m) {
+    Class<?> r = m.getReturnType();
+    if (r == Optional.class) {
+      return Optional.empty();
+    }
+    if (r == boolean.class) {
+      return false;
+    }
+    if (r == int.class) {
+      return 0;
+    }
+    if (r == long.class) {
+      return 0L;
+    }
+    if (r == String[].class) {
+      return new String[0];
+    }
+    if (r == List.class) {
+      return Collections.emptyList();
+    }
+    return null;
+  }
+}
