@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IDP Field Guide</title>
+<meta name="claude:search" content="A study guide to building an Internal Developer Platform with Backstage, Argo CD, Crossplane and Kyverno. It explains every component with labelled architecture and workflow diagrams, YAML examples, an end-to-end sequence and talking points for a technical audience. Reads like an engineering handbook or platform reference.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm engineering handbook — confident, precise, built to be presented from.
+   IDEA: a platform team's field guide: one big map, then a chapter per tool.
+   PICTURE: the layered IDP map up top; hand-drawn architecture and flow diagrams per chapter.
+   COLOUR and TYPE: white / ink #101418 / slate, warm yellow #ffd84a only on the element a diagram is about; Manrope + JetBrains Mono.
+   LAYOUT: map first, then chapters at 1100px, diagrams scroll sideways on phones. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#e8ecf0);--slate:light-dark(#56616c,#9aa6b2);--line:light-dark(#dde2e7,#2a323a);--card:light-dark(#f4f6f8,#171d24);--y:#ffd84a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}.wrap{max-width:1140px;margin:0 auto}
+h1,h2,h3{line-height:1.08;text-wrap:balance;margin:0 0 .5em}h1{font-size:clamp(32px,5vw,50px);font-weight:800}h2{font-size:clamp(28px,3.6vw,40px);font-weight:800}h3{font-size:20px;margin-top:1.6em}
+p,li{max-width:72ch}.lede{font-size:18px;color:var(--slate)}a{color:inherit;text-underline-offset:3px}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font:14px/1.5 "JetBrains Mono",ui-monospace,monospace}html{scroll-padding-top:72px;scroll-behavior:smooth}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:1em 0}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:13px;color:var(--slate);font-weight:700}
+figure{margin:24px 0}figcaption{font-size:14px;color:var(--slate);margin-top:8px;max-width:80ch}
+.d{width:100%;height:auto;color:var(--ink);font-family:Manrope,system-ui,sans-serif;display:block}
+.d .b{fill:var(--card);stroke:var(--ink);stroke-width:1.2}.d .b2{fill:var(--bg);stroke:var(--ink);stroke-width:1.1}.d .g{fill:none;stroke:var(--slate);stroke-width:1.2;stroke-dasharray:6 5}.d .h{fill:var(--y);stroke:#101418;stroke-width:1.3}.d .w{fill:#fff;stroke:#101418}
+.d text{fill:var(--ink);font-size:13px}.d .t{font-weight:700}.d .s,.d .l{font-size:11.5px;fill:var(--slate)}.d .k{fill:#101418}.d .ks{fill:#46505a;font-size:11.5px}.d .m{text-anchor:middle}.d .e{text-anchor:end}
+.d .a{stroke:var(--ink);stroke-width:1.4;fill:none;marker-end:url(#ar)}.d .ad{stroke:var(--ink);stroke-width:1.3;fill:none;stroke-dasharray:5 4;marker-end:url(#ar)}.d .ln{stroke:var(--slate);stroke-dasharray:2 4;stroke-width:1.2}
+.scroll>.d{min-width:780px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--slate);font-size:12px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute;color:var(--ink)" aria-hidden="true"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs></svg>
+
+<style>
+.hero{border-bottom:1px solid var(--line)}
+.hero .kick{font-weight:700;color:var(--slate);margin:0 0 10px}
+.pitch{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:8px}
+</style>
+<header class="band hero" id="big-picture"><div class="wrap">
+<p class="kick">Platform engineering field guide · December 2026</p>
+<h1>Backstage, Argo CD, Crossplane and Kyverno: one platform, four jobs</h1>
+<p class="lede">The portal is where developers ask. Git is where the request is written down. Argo CD makes the cluster match Git, Crossplane turns requests into real Azure infrastructure, and Kyverno checks every request on the way in. This is the map to explain it from.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1100 650" role="img" aria-label="Layered Internal Developer Platform: developers use Backstage, which writes to Git; Argo CD syncs Git to Kubernetes where Kyverno enforces policy and Crossplane provisions Azure resources in approved regions. Each layer is annotated with the reason it exists.">
+<rect class="b" x="40" y="16" width="720" height="44" rx="8"/><text class="t m" x="400" y="43">Developers — discover, create, ship</text>
+<path class="a" d="M400 60V92"/><text class="l" x="410" y="81">self-service request</text>
+<rect class="h" x="40" y="94" width="720" height="96" rx="10"/><text class="t k" x="58" y="117">Developer portal · Backstage</text>
+<rect class="w" x="58" y="128" width="165" height="50" rx="6"/><text class="t k m" x="140" y="149">Software catalog</text><text class="ks m" x="140" y="167">who owns what</text>
+<rect class="w" x="233" y="128" width="165" height="50" rx="6"/><text class="t k m" x="315" y="149">Golden paths</text><text class="ks m" x="315" y="167">Software Templates</text>
+<rect class="w" x="408" y="128" width="165" height="50" rx="6"/><text class="t k m" x="490" y="149">TechDocs</text><text class="ks m" x="490" y="167">docs as code</text>
+<rect class="w" x="583" y="128" width="165" height="50" rx="6"/><text class="t k m" x="665" y="149">Plugins</text><text class="ks m" x="665" y="167">Sonar · Nexus · Argo CD</text>
+<path class="a" d="M400 190V222"/><text class="l" x="410" y="211">scaffolds repo, opens PR</text>
+<rect class="b" x="40" y="224" width="720" height="84" rx="10"/><text class="t" x="58" y="247">Source of truth · Git (GitHub Enterprise)</text>
+<rect class="b2" x="58" y="258" width="220" height="38" rx="6"/><text class="m" x="168" y="282">App repos + catalog-info.yaml</text>
+<rect class="b2" x="288" y="258" width="220" height="38" rx="6"/><text class="m" x="398" y="282">Platform &amp; environment config</text>
+<rect class="b2" x="518" y="258" width="220" height="38" rx="6"/><text class="m" x="628" y="282">CI: build · Sonar scan · Nexus</text>
+<path class="a" d="M400 308V340"/><text class="l" x="410" y="329">watches desired state</text>
+<rect class="b" x="40" y="342" width="720" height="50" rx="10"/><text class="t" x="58" y="372">Continuous delivery · Argo CD</text><text class="s" x="290" y="372">compares Git with the cluster and syncs the difference</text>
+<path class="a" d="M400 392V424"/><text class="l" x="410" y="413">applies manifests</text>
+<rect class="g" x="40" y="426" width="720" height="124" rx="10"/><text class="t" x="58" y="449">Kubernetes control plane (AKS)</text>
+<rect class="b2" x="58" y="462" width="220" height="72" rx="6"/><text class="t m" x="168" y="492">Kyverno</text><text class="s m" x="168" y="512">guardrails on every API request</text>
+<rect class="b2" x="288" y="462" width="220" height="72" rx="6"/><text class="t m" x="398" y="492">Crossplane</text><text class="s m" x="398" y="512">cloud infrastructure as K8s APIs</text>
+<rect class="b2" x="518" y="462" width="220" height="72" rx="6"/><text class="t m" x="628" y="492">Your workloads</text><text class="s m" x="628" y="512">Deployments, Services, Jobs</text>
+<path class="a" d="M398 534V576"/><text class="l" x="408" y="560">provisions</text>
+<rect class="b" x="40" y="578" width="720" height="60" rx="10"/><text class="t" x="58" y="602">Azure · South Africa North/West &amp; EU regions</text><text class="s" x="58" y="625">managed databases · storage · networking · ephemeral sandbox environments</text>
+<text class="t" x="790" y="34">Why each layer exists</text>
+<line class="ln" x1="766" y1="142" x2="784" y2="142"/><text x="790" y="138">One front door to find, create, own</text><text class="l" x="790" y="156">→ faster onboarding, less tribal knowledge</text>
+<line class="ln" x1="766" y1="266" x2="784" y2="266"/><text x="790" y="262">Every change is code, reviewed in a PR</text><text class="l" x="790" y="280">→ an audit trail regulators can follow</text>
+<line class="ln" x1="766" y1="367" x2="784" y2="367"/><text x="790" y="363">Desired state is continuously enforced</text><text class="l" x="790" y="381">→ no drift; rollback is a git revert</text>
+<line class="ln" x1="766" y1="490" x2="784" y2="490"/><text x="790" y="486">Guardrails + infrastructure on demand</text><text class="l" x="790" y="504">→ compliant by default, sandboxes in minutes</text>
+<line class="ln" x1="766" y1="608" x2="784" y2="608"/><text x="790" y="604">Residency checked by policy, not memory</text><text class="l" x="790" y="622">→ data stays in approved regions</text>
+</svg>
+</div>
+<figcaption>The conceptual map. Read it top to bottom as one request: a developer asks in the portal, the answer is written to Git, Argo CD delivers it, Kyverno checks it, Crossplane builds the cloud parts. The platform team owns the templates, policies and compositions; product teams consume them.</figcaption>
+</figure>
+<div class="pitch">
+<h3 style="margin-top:.4em">The 60-second version to say out loud</h3>
+<p>“Today a new engineer waits weeks for access, a repo, a pipeline and somewhere to test. We're building an Internal Developer Platform so that's a ten-minute self-service flow. <b>Backstage</b> is the front door: a catalog of everything we own and templates that encode our golden paths. Everything it creates lands in <b>Git</b>, so every change is reviewed and auditable. <b>Argo CD</b> continuously makes our clusters match Git. <b>Crossplane</b> lets us offer infrastructure such as a database or a sandbox as a simple API, built the approved way. <b>Kyverno</b> enforces our rules, like region and labelling, on every single request. Developers get speed; risk and compliance get guarantees by construction.”</p>
+</div>
+</div></header>
+
+<style>
+nav.scroll{display:flex;gap:6px;padding:10px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg);white-space:nowrap}
+nav a{flex:none;text-decoration:none;font-weight:600;font-size:14px;padding:10px 14px;border-radius:999px;min-height:44px;display:inline-flex;align-items:center}
+nav a:hover,nav a:focus-visible{background:var(--card);outline:2px solid var(--ink)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+</style>
+<nav class="scroll" aria-label="Sections"><a href="#how-they-fit">How they fit</a><a href="#backstage">Backstage</a><a href="#argo-cd">Argo CD</a><a href="#crossplane">Crossplane</a><a href="#kyverno">Kyverno</a><a href="#end-to-end">End-to-end flow</a><a href="#faq">Tough questions</a><a href="#resources">Learn more</a></nav>
+
+<style>
+.alt{background:var(--card)}
+.code{position:relative;margin:16px 0}.code pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:0}
+.alt .code pre{background:var(--bg)}
+.cp{position:absolute;top:8px;right:8px;font:600 13px Manrope,sans-serif;padding:8px 12px;min-height:36px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.cp:focus-visible{outline:2px solid var(--ink)}
+.note{border-left:4px solid var(--y);padding:4px 0 4px 16px;margin:20px 0;max-width:80ch}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:8px 40px}
+</style>
+<section class="band" id="how-they-fit"><div class="wrap">
+<h2>How the four fit together</h2>
+<p>Each tool answers one question. If your audience remembers nothing else, give them this table. All four are open-source CNCF projects and all four are “Kubernetes-native”: they store their configuration as Kubernetes-style YAML and work by reconciliation, continually comparing what was asked for with what exists.</p>
+<table class="stack">
+<thead><tr><th>Tool</th><th>Question it answers</th><th>Plain-English analogy</th><th>Main thing it manages</th></tr></thead>
+<tbody>
+<tr><td><b>Backstage</b></td><td>What do we have, who owns it, and how do I create a new one the right way?</td><td>The shop front and menu</td><td>Catalog entities, templates, docs, plugin views</td></tr>
+<tr><td><b>Argo CD</b></td><td>Does what's running match what's in Git? If not, fix it.</td><td>A thermostat for deployments</td><td>Applications: Git path → cluster and namespace</td></tr>
+<tr><td><b>Crossplane</b></td><td>How do I offer cloud infrastructure as a simple, safe, self-service API?</td><td>A vending machine for infrastructure</td><td>Composite resources (your APIs) and managed cloud resources</td></tr>
+<tr><td><b>Kyverno</b></td><td>Is this request allowed, and should anything be added or created alongside it?</td><td>Building inspector at the door</td><td>Policies that validate, mutate, generate, clean up and verify images</td></tr>
+</tbody></table>
+<p class="note"><b>The key idea to land:</b> only Backstage is something developers “use”. The other three are machinery behind a Git commit. That's what makes the platform auditable: the portal never changes production directly; it opens a pull request.</p>
+</div></section>
+
+<!-- BACKSTAGE -->
+<section class="band alt" id="backstage"><div class="wrap">
+<h2>Backstage: the developer portal</h2>
+<p class="lede">An open framework, created at Spotify, for building your own developer portal. It is not a finished product: you assemble a TypeScript app from plugins, host it, and upgrade it. That's its power and its cost.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1000 470" role="img" aria-label="Backstage architecture: browser uses a React frontend app, which calls the Node.js backend over REST. Backend plugins include catalog, scaffolder, techdocs, search, auth, permission, kubernetes and proxy, store data in PostgreSQL, authenticate against an identity provider, and reach integrations such as GitHub, Azure DevOps, AKS, Argo CD, SonarQube and Nexus.">
+<rect class="b" x="20" y="92" width="140" height="56" rx="8"/><text class="t m" x="90" y="116">Developer</text><text class="s m" x="90" y="134">browser</text>
+<path class="a" d="M160 120H198"/><text class="l m" x="179" y="112">uses</text>
+<rect class="b" x="200" y="30" width="330" height="180" rx="10"/><text class="t" x="216" y="54">Frontend app · React</text>
+<rect class="b2" x="216" y="70" width="145" height="50" rx="6"/><text class="m" x="288" y="100">Catalog pages</text>
+<rect class="b2" x="371" y="70" width="145" height="50" rx="6"/><text class="m" x="443" y="100">Create (templates)</text>
+<rect class="b2" x="216" y="134" width="145" height="50" rx="6"/><text class="m" x="288" y="164">TechDocs reader</text>
+<rect class="b2" x="371" y="134" width="145" height="50" rx="6"/><text class="m" x="443" y="164">Search · plugin UIs</text>
+<path class="a" d="M365 210V248"/><text class="l" x="375" y="234">REST /api/…</text>
+<rect class="h" x="200" y="250" width="330" height="200" rx="10"/><text class="t k" x="216" y="274">Backend · Node.js plugins</text>
+<g font-size="11.5">
+<rect class="w" x="216" y="290" width="70" height="40" rx="5"/><text class="k m" x="251" y="314">catalog</text>
+<rect class="w" x="294" y="290" width="70" height="40" rx="5"/><text class="k m" x="329" y="314">scaffolder</text>
+<rect class="w" x="372" y="290" width="70" height="40" rx="5"/><text class="k m" x="407" y="314">techdocs</text>
+<rect class="w" x="450" y="290" width="70" height="40" rx="5"/><text class="k m" x="485" y="314">search</text>
+<rect class="w" x="216" y="338" width="70" height="40" rx="5"/><text class="k m" x="251" y="362">auth</text>
+<rect class="w" x="294" y="338" width="70" height="40" rx="5"/><text class="k m" x="329" y="362">permission</text>
+<rect class="w" x="372" y="338" width="70" height="40" rx="5"/><text class="k m" x="407" y="362">kubernetes</text>
+<rect class="w" x="450" y="338" width="70" height="40" rx="5"/><text class="k m" x="485" y="362">proxy</text>
+</g>
+<rect class="w" x="216" y="392" width="304" height="40" rx="5"/><text class="k m" x="368" y="417">Entity providers &amp; processors (ingest)</text>
+<rect class="b" x="580" y="270" width="160" height="52" rx="8"/><text class="t m" x="660" y="292">PostgreSQL</text><text class="s m" x="660" y="310">catalog, tasks, search</text>
+<rect class="b" x="580" y="340" width="160" height="52" rx="8"/><text class="t m" x="660" y="362">Identity provider</text><text class="s m" x="660" y="380">Entra ID or GitHub</text>
+<path class="a" d="M530 296H578"/><path class="a" d="M530 366H578"/>
+<rect class="g" x="790" y="30" width="190" height="420" rx="10"/><text class="t" x="806" y="56">Integrations</text>
+<rect class="b" x="806" y="70" width="158" height="46" rx="6"/><text class="m" x="885" y="98">GitHub Enterprise</text>
+<rect class="b" x="806" y="128" width="158" height="46" rx="6"/><text class="m" x="885" y="156">Azure DevOps</text>
+<rect class="b" x="806" y="186" width="158" height="46" rx="6"/><text class="m" x="885" y="214">Kubernetes (AKS)</text>
+<rect class="b" x="806" y="244" width="158" height="46" rx="6"/><text class="m" x="885" y="272">Argo CD</text>
+<rect class="b" x="806" y="302" width="158" height="46" rx="6"/><text class="m" x="885" y="330">SonarQube</text>
+<rect class="b" x="806" y="360" width="158" height="46" rx="6"/><text class="m" x="885" y="388">Nexus</text>
+<path class="a" d="M530 434H788"/><text class="l m" x="660" y="426">reads YAML, opens PRs, fetches status</text>
+</svg>
+</div>
+<figcaption>Backstage is a two-tier app. The backend, highlighted, does the real work: each feature is a backend plugin, and everything persists in PostgreSQL. Integrations are how one screen can show a service's code, pods, Argo CD sync state, Sonar quality gate and Nexus artefacts side by side.</figcaption>
+</figure>
+
+<h3>Every component, and what to say about it</h3>
+<table class="stack">
+<thead><tr><th>Component</th><th>What it does</th><th>Say this to a technical audience</th></tr></thead>
+<tbody>
+<tr><td><b>Software Catalog</b></td><td>Central registry of entities (services, APIs, resources, teams), ingested from <code>catalog-info.yaml</code> files in Git and from providers such as Entra ID or GitHub orgs.</td><td>“Ownership lives next to the code, so the catalog stays true without a spreadsheet.”</td></tr>
+<tr><td><b>Entity providers &amp; processors</b></td><td>Providers pull entities in (from Git locations, Entra ID, Azure DevOps, Kubernetes); processors validate, enrich and emit relationships.</td><td>“The catalog is a pipeline; we can plug our own sources into it.”</td></tr>
+<tr><td><b>Software Templates (Scaffolder)</b></td><td>Form-driven workflows that run actions: fetch a skeleton, render it, publish a repo, open a PR, register in the catalog. Custom actions are TypeScript.</td><td>“Golden paths as code. The approved way is the easiest way.”</td></tr>
+<tr><td><b>TechDocs</b></td><td>Docs-as-code: Markdown in the repo, built with MkDocs, published to storage such as Azure Blob, rendered on the entity page.</td><td>“Docs are versioned and reviewed with the code they describe.”</td></tr>
+<tr><td><b>Search</b></td><td>Indexes catalog, docs and other collators. Engine is pluggable: Postgres or OpenSearch/Elasticsearch.</td><td>“One search box across services, APIs and docs.”</td></tr>
+<tr><td><b>Auth &amp; identity</b></td><td>Signs users in through an OIDC provider and resolves them to catalog <code>User</code>/<code>Group</code> entities.</td><td>“SSO with Entra ID; your groups become owners.”</td></tr>
+<tr><td><b>Permission framework</b></td><td>Policy hooks deciding who may see entities, run templates or trigger actions.</td><td>“Fine-grained authorisation, written as code.”</td></tr>
+<tr><td><b>Kubernetes plugin</b></td><td>Shows pods, deployments and errors for an entity across clusters, matched by annotation.</td><td>“Developers see runtime state without kubectl access.”</td></tr>
+<tr><td><b>Proxy</b></td><td>Lets frontend plugins call third-party APIs through the backend, keeping tokens server-side.</td><td>“Secrets never reach the browser.”</td></tr>
+<tr><td><b>Plugins</b></td><td>Hundreds of community and vendor plugins (Argo CD, SonarQube, Nexus, GitHub Actions, Azure Pipelines…), plus your own.</td><td>“We integrate the tools we already pay for, not replace them.”</td></tr>
+</tbody></table>
+
+<h3>The catalog's data model</h3>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 900 380" role="img" aria-label="Backstage entity model: a Domain contains Systems, a System has Components, a Component provides or consumes APIs and depends on Resources, a Group owns Components, Users are members of Groups, and a Template scaffolds Components.">
+<rect class="b" x="40" y="30" width="150" height="52" rx="8"/><text class="t m" x="115" y="53">Domain</text><text class="s m" x="115" y="71">e.g. Payments</text>
+<rect class="b" x="40" y="140" width="150" height="52" rx="8"/><text class="t m" x="115" y="163">System</text><text class="s m" x="115" y="181">e.g. Card issuing</text>
+<rect class="h" x="320" y="140" width="150" height="52" rx="8"/><text class="t k m" x="395" y="163">Component</text><text class="ks m" x="395" y="181">service, website, library</text>
+<rect class="b" x="600" y="50" width="160" height="52" rx="8"/><text class="t m" x="680" y="73">API</text><text class="s m" x="680" y="91">OpenAPI, gRPC, AsyncAPI</text>
+<rect class="b" x="600" y="196" width="160" height="52" rx="8"/><text class="t m" x="680" y="219">Resource</text><text class="s m" x="680" y="237">database, bucket, queue</text>
+<rect class="b" x="320" y="300" width="150" height="52" rx="8"/><text class="t m" x="395" y="323">Group</text><text class="s m" x="395" y="341">a team</text>
+<rect class="b" x="40" y="300" width="150" height="52" rx="8"/><text class="t m" x="115" y="323">User</text><text class="s m" x="115" y="341">from Entra ID</text>
+<rect class="b" x="600" y="300" width="160" height="52" rx="8"/><text class="t m" x="680" y="323">Template</text><text class="s m" x="680" y="341">a golden path</text>
+<path class="a" d="M115 82V138"/><text class="l" x="125" y="114">contains</text>
+<path class="a" d="M190 166H318"/><text class="l m" x="254" y="158">has part</text>
+<path class="a" d="M470 152L598 86"/><text class="l m" x="520" y="104">provides / consumes</text>
+<path class="a" d="M470 180L598 218"/><text class="l m" x="545" y="186">dependsOn</text>
+<path class="a" d="M395 300V194"/><text class="l" x="405" y="252">ownerOf</text>
+<path class="a" d="M190 326H318"/><text class="l m" x="254" y="318">memberOf</text>
+<path class="a" d="M600 318L472 190"/><text class="l e" x="548" y="300">scaffolds</text>
+</svg>
+</div>
+<figcaption>Entity kinds and their relationships. The yellow Component is what most teams register first; ownership (Group → Component) is the relationship that pays off soonest, because it answers “who do I call?”.</figcaption>
+</figure>
+
+<h3>Workflow: what happens when someone clicks “Create”</h3>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1000 170" role="img" aria-label="Scaffolder workflow in six steps: pick a template, fill the form, fetch and render the skeleton, publish a repo to GitHub, register it in the catalog, and CI plus Argo CD pick it up.">
+<g>
+<rect class="b" x="10" y="20" width="145" height="80" rx="8"/><text class="t m" x="82" y="54">1 · Pick</text><text class="s m" x="82" y="74">a template</text>
+<rect class="b" x="176" y="20" width="145" height="80" rx="8"/><text class="t m" x="248" y="54">2 · Fill form</text><text class="s m" x="248" y="74">name, owner, size</text>
+<rect class="b" x="342" y="20" width="145" height="80" rx="8"/><text class="t m" x="414" y="54">3 · Render</text><text class="s m" x="414" y="74">skeleton + values</text>
+<rect class="h" x="508" y="20" width="145" height="80" rx="8"/><text class="t k m" x="580" y="54">4 · Publish</text><text class="ks m" x="580" y="74">repo or PR in GitHub</text>
+<rect class="b" x="674" y="20" width="145" height="80" rx="8"/><text class="t m" x="746" y="54">5 · Register</text><text class="s m" x="746" y="74">in the catalog</text>
+<rect class="b" x="840" y="20" width="145" height="80" rx="8"/><text class="t m" x="912" y="54">6 · Delivered</text><text class="s m" x="912" y="74">CI + Argo CD take over</text>
+<path class="a" d="M155 60H174"/><path class="a" d="M321 60H340"/><path class="a" d="M487 60H506"/><path class="a" d="M653 60H672"/><path class="a" d="M819 60H838"/>
+</g>
+<g font-family="JetBrains Mono, monospace"><text class="l m" x="414" y="128">fetch:template</text><text class="l m" x="580" y="128">publish:github</text><text class="l m" x="580" y="146">publish:github:pull-request</text><text class="l m" x="746" y="128">catalog:register</text></g>
+</svg>
+</div>
+<figcaption>Each step is a scaffolder action (built-in names shown underneath). Step 4 is the hand-off point: from here on, nothing happens that isn't in Git.</figcaption>
+</figure>
+
+<div class="cols">
+<div>
+<h3>A component's descriptor</h3>
+<div class="code"><button class="cp" type="button">Copy</button><pre><code>apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: orders-service
+  annotations:
+    github.com/project-slug: platform/orders-service
+    backstage.io/kubernetes-id: orders-service
+    argocd/app-name: orders-service
+    sonarqube.org/project-key: orders-service
+spec:
+  type: service
+  lifecycle: production
+  owner: group:team-orders
+  system: card-payments
+  providesApis: [orders-api]
+  dependsOn: ['resource:orders-db']</code></pre></div>
+<p>The annotations are how plugins find the same service in other tools: one file wires the Kubernetes, Argo CD and SonarQube tabs.</p>
+</div>
+<div>
+<h3>A golden-path template (trimmed)</h3>
+<div class="code"><button class="cp" type="button">Copy</button><pre><code>apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: service-with-db
+  title: Service + sandbox database
+spec:
+  owner: group:platform-team
+  type: service
+  parameters:
+    - title: Service details
+      required: [name, owner]
+      properties:
+        name: { type: string }
+        owner:
+          type: string
+          ui:field: OwnerPicker
+        dbSize: { type: string, enum: [small, medium], default: small }
+  steps:
+    - id: fetch
+      action: fetch:template
+      input:
+        url: ./skeleton
+        values: { name: '${{ parameters.name }}' }
+    - id: publish
+      action: publish:github
+      input:
+        repoUrl: 'github.example.com?owner=platform&amp;repo=${{ parameters.name }}'
+    - id: register
+      action: catalog:register
+      input:
+        repoContentsUrl: '${{ steps.publish.output.repoContentsUrl }}'
+        catalogInfoPath: /catalog-info.yaml</code></pre></div>
+</div>
+</div>
+<p style="font-size:13px;color:var(--slate)">Examples use illustrative names (orders-service, github.example.com).</p>
+
+<h3>Where Backstage is in late 2026</h3>
+<ul>
+<li><b>New Backend System</b> is the only backend model now; plugins are installed with a line of code and configured in <code>app-config.yaml</code>.</li>
+<li><b>New Frontend System</b> became the default for new apps in v1.49 and reached its 1.0 milestone in v1.57; plugins are wired declaratively as “extensions”. If you start fresh, start on it.</li>
+<li><b>Actions Registry + MCP server</b>: Backstage can expose catalog and scaffolder actions to AI agents. The catalog becomes the context layer for assistants.</li>
+<li><b>Backstage UI</b>, a new design system, is replacing Material UI components in core plugins.</li>
+</ul>
+<p class="note"><b>Gotchas worth admitting:</b> you need a small team who can write TypeScript and keep up with monthly releases; catalog quality decays without ownership rules; and templates are only “golden” if the platform team maintains them like products.</p>
+</div></section>
+
+<!-- ARGO CD -->
+<section class="band" id="argo-cd"><div class="wrap">
+<h2>Argo CD: GitOps continuous delivery</h2>
+<p class="lede">A Kubernetes controller that keeps clusters in the state described in Git. CI builds and tests; Argo CD deploys by <i>pulling</i>. Nothing outside the cluster needs admin credentials to it.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1000 420" role="img" aria-label="Argo CD architecture: the repo server pulls from Git and Helm or OCI registries and renders manifests; the application controller diffs them against live state in target clusters and syncs; the ApplicationSet controller generates Applications; the API server serves UI and CLI users with SSO through Dex; Redis caches; the notifications controller sends alerts.">
+<rect class="b" x="20" y="60" width="170" height="56" rx="8"/><text class="t m" x="105" y="83">Git repos</text><text class="s m" x="105" y="101">YAML, Helm, Kustomize</text>
+<rect class="b" x="20" y="150" width="170" height="56" rx="8"/><text class="t m" x="105" y="173">Helm / OCI registry</text><text class="s m" x="105" y="191">e.g. Nexus</text>
+<rect class="b" x="20" y="240" width="170" height="56" rx="8"/><text class="t m" x="105" y="263">People &amp; pipelines</text><text class="s m" x="105" y="281">UI, CLI, API</text>
+<rect class="g" x="230" y="20" width="470" height="380" rx="10"/><text class="t" x="246" y="44">Argo CD (runs in a cluster)</text>
+<rect class="b" x="250" y="60" width="180" height="56" rx="8"/><text class="t m" x="340" y="83">Repo server</text><text class="s m" x="340" y="101">clones &amp; renders</text>
+<rect class="h" x="480" y="60" width="200" height="56" rx="8"/><text class="t k m" x="580" y="83">Application controller</text><text class="ks m" x="580" y="101">diff live vs desired, sync</text>
+<rect class="b" x="250" y="150" width="180" height="56" rx="8"/><text class="t m" x="340" y="173">Redis</text><text class="s m" x="340" y="191">cache</text>
+<rect class="b" x="480" y="150" width="200" height="56" rx="8"/><text class="t m" x="580" y="173">ApplicationSet ctrl</text><text class="s m" x="580" y="191">generates Applications</text>
+<rect class="b" x="250" y="240" width="180" height="56" rx="8"/><text class="t m" x="340" y="263">API server</text><text class="s m" x="340" y="281">UI, CLI, RBAC</text>
+<rect class="b" x="480" y="240" width="200" height="56" rx="8"/><text class="t m" x="580" y="263">Dex / OIDC</text><text class="s m" x="580" y="281">SSO via Entra ID</text>
+<rect class="b" x="250" y="330" width="430" height="50" rx="8"/><text class="t m" x="465" y="352">Notifications controller</text><text class="s m" x="465" y="370">sync and health events → Teams, Slack, email</text>
+<path class="a" d="M190 88H248"/><text class="l m" x="219" y="80">pull</text>
+<path class="a" d="M190 176L248 104"/>
+<path class="a" d="M430 88H478"/><text class="l m" x="455" y="80">YAML</text>
+<path class="a" d="M340 116V148"/><text class="l" x="350" y="136">cache</text>
+<path class="a" d="M580 150V118"/><text class="l" x="590" y="138">creates Apps</text>
+<path class="a" d="M190 268H248"/><text class="l m" x="219" y="260">SSO</text>
+<path class="a" d="M430 268H478"/><text class="l m" x="455" y="260">OIDC</text>
+<rect class="g" x="750" y="40" width="230" height="330" rx="10"/><text class="t" x="766" y="64">Target clusters</text>
+<rect class="b" x="766" y="80" width="198" height="50" rx="6"/><text class="m" x="865" y="110">AKS dev (in-cluster)</text>
+<rect class="b" x="766" y="146" width="198" height="50" rx="6"/><text class="m" x="865" y="176">AKS test</text>
+<rect class="b" x="766" y="212" width="198" height="50" rx="6"/><text class="m" x="865" y="242">AKS prod</text>
+<rect class="b" x="766" y="278" width="198" height="50" rx="6"/><text class="m" x="865" y="308">Ephemeral sandboxes</text>
+<path class="a" d="M680 88H764"/><text class="l m" x="722" y="80">apply / watch</text>
+</svg>
+</div>
+<figcaption>The application controller, highlighted, is the heart: it holds a live cache of every cluster, compares it with what the repo server rendered from Git, and syncs the difference. One Argo CD can manage many clusters (hub-and-spoke), or you can run one per cluster.</figcaption>
+</figure>
+
+<h3>Every component</h3>
+<table class="stack">
+<thead><tr><th>Component</th><th>What it does</th><th>Say this</th></tr></thead>
+<tbody>
+<tr><td><b>API server</b></td><td>gRPC/REST API behind the web UI and <code>argocd</code> CLI; handles RBAC, SSO, webhooks from Git.</td><td>“The only door humans use, and it's behind SSO.”</td></tr>
+<tr><td><b>Repo server</b></td><td>Clones Git (or pulls OCI/Helm), runs Helm/Kustomize/plugins to produce plain manifests. Stateless.</td><td>“Rendering is isolated from the component that holds cluster credentials.”</td></tr>
+<tr><td><b>Application controller</b></td><td>Watches clusters, computes diffs, runs syncs, assesses health. Can be sharded across clusters.</td><td>“A reconciliation loop, not a one-shot pipeline step.”</td></tr>
+<tr><td><b>ApplicationSet controller</b></td><td>Templates many Applications from generators: list, cluster, Git directories/files, pull requests, SCM provider, matrix/merge.</td><td>“One definition onboards a hundred services or a preview per PR.”</td></tr>
+<tr><td><b>Redis</b></td><td>Cache for rendered manifests and cluster state. Disposable.</td><td>“Performance only; no source of truth lives here.”</td></tr>
+<tr><td><b>Dex</b> (optional)</td><td>OIDC broker for SSO; can be skipped if connecting straight to Entra ID.</td><td>“Groups from Entra ID map to Argo CD roles.”</td></tr>
+<tr><td><b>Notifications controller</b></td><td>Sends sync/health events to Teams, Slack, email, webhooks.</td><td>“Teams hear about failed deploys where they already work.”</td></tr>
+<tr><td><b>Source hydrator / commit server</b> (newer)</td><td>Renders manifests and commits the hydrated output back to Git, so what's deployed is reviewable as plain YAML.</td><td>“The exact YAML that hit prod is in Git, not just the template.”</td></tr>
+</tbody></table>
+
+<h3>Key concepts</h3>
+<div class="cols">
+<ul>
+<li><b>Application</b>: “this Git path → this cluster and namespace”.</li>
+<li><b>AppProject</b>: the tenancy boundary. Limits which repos, clusters, namespaces and resource kinds a team's Applications may use.</li>
+<li><b>Sync status</b>: <i>Synced</i> or <i>OutOfSync</i> (does live match Git?).</li>
+<li><b>Health status</b>: <i>Healthy, Progressing, Degraded, Suspended, Missing</i> (is it actually working?). Custom health checks in Lua cover CRDs like Crossplane XRs.</li>
+</ul>
+<ul>
+<li><b>Auto-sync, self-heal, prune</b>: apply on change, revert manual edits, delete what was removed from Git.</li>
+<li><b>Sync waves &amp; hooks</b>: order resources (<code>argocd.argoproj.io/sync-wave</code>) and run PreSync/PostSync jobs such as migrations.</li>
+<li><b>App-of-apps</b>: an Application that deploys other Applications, used to bootstrap a cluster.</li>
+<li><b>Reconciliation</b>: Git is polled every few minutes by default (about 120s plus jitter), or instantly via webhook.</li>
+</ul>
+</div>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 760 350" role="img" aria-label="Argo CD reconciliation loop: fetch desired state from Git, render with Helm or Kustomize, diff against the live cluster, sync if automated, then repeat. Results are reported as sync status and health status.">
+<rect class="b" x="280" y="20" width="200" height="56" rx="8"/><text class="t m" x="380" y="44">1 · Fetch</text><text class="s m" x="380" y="62">desired state from Git</text>
+<rect class="b" x="530" y="147" width="210" height="56" rx="8"/><text class="t m" x="635" y="171">2 · Render</text><text class="s m" x="635" y="189">Helm, Kustomize, plain YAML</text>
+<rect class="h" x="280" y="274" width="200" height="56" rx="8"/><text class="t k m" x="380" y="298">3 · Diff</text><text class="ks m" x="380" y="316">against live cluster</text>
+<rect class="b" x="20" y="147" width="210" height="56" rx="8"/><text class="t m" x="125" y="171">4 · Sync</text><text class="s m" x="125" y="189">apply, prune, self-heal</text>
+<path class="a" d="M480 48Q630 48 635 145"/><path class="a" d="M635 203Q630 302 482 302"/><path class="a" d="M280 302Q130 302 125 205"/><path class="a" d="M125 147Q130 48 278 48"/>
+<text class="t m" x="380" y="166">Synced / OutOfSync</text><text class="s m" x="380" y="186">Healthy · Progressing · Degraded</text>
+</svg>
+</div>
+<figcaption>The loop never ends. If someone edits production with kubectl, step 3 sees drift and step 4 (with self-heal on) puts Git's version back. That is the property auditors like.</figcaption>
+</figure>
+
+<div class="cols">
+<div><h3>An Application</h3>
+<div class="code"><button class="cp" type="button">Copy</button><pre><code>apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: orders-service
+  namespace: argocd
+spec:
+  project: team-orders
+  source:
+    repoURL: https://github.example.com/platform/deployments.git
+    targetRevision: main
+    path: apps/orders-service/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: team-orders
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]</code></pre></div></div>
+<div><h3>A preview environment per pull request</h3>
+<div class="code"><button class="cp" type="button">Copy</button><pre><code>apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: orders-previews
+  namespace: argocd
+spec:
+  goTemplate: true
+  generators:
+    - pullRequest:
+        github:
+          owner: platform
+          repo: orders-service
+          api: https://github.example.com/api/v3/
+        requeueAfterSeconds: 300
+  template:
+    metadata:
+      name: 'orders-pr-{{.number}}'
+    spec:
+      project: sandboxes
+      source:
+        repoURL: https://github.example.com/platform/orders-service.git
+        targetRevision: '{{.head_sha}}'
+        path: deploy
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'orders-pr-{{.number}}'
+      syncPolicy:
+        automated: { prune: true }
+        syncOptions: [CreateNamespace=true]</code></pre></div>
+<p>Open a PR and an environment appears; merge or close it and the Application, and everything in it, is deleted. This is the cheapest route to the ephemeral environments your developers are missing.</p></div>
+</div>
+<p class="note"><b>Version note:</b> Argo CD is on its 3.x line (3.0 shipped in 2025 with safer defaults); 2.x is out of support. Recent releases focused on ApplicationSet scale, progressive sync, the source hydrator and OIDC token refresh.</p>
+</div></section>
+
+<!-- CROSSPLANE -->
+<section class="band alt" id="crossplane"><div class="wrap">
+<h2>Crossplane: infrastructure as Kubernetes APIs</h2>
+<p class="lede">Crossplane turns your cluster into a control plane for cloud resources. The platform team designs simple APIs, for example <code>AppDatabase</code> with a size and region; developers request one; Crossplane builds and keeps reconciling the approved set of real Azure resources behind it.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1000 400" role="img" aria-label="Crossplane composition flow: a developer's composite resource, defined by an XRD and built by a Composition, is watched by the Crossplane core. Its function pipeline produces namespaced managed resources, which the Azure provider reconciles using a ProviderConfig to call Azure APIs.">
+<rect class="h" x="20" y="40" width="190" height="72" rx="8"/><text class="t k m" x="115" y="68">XR: AppDatabase</text><text class="ks m" x="115" y="88">namespace team-orders</text>
+<rect class="b" x="20" y="170" width="190" height="62" rx="8"/><text class="t m" x="115" y="196">XRD</text><text class="s m" x="115" y="214">the API's schema</text>
+<rect class="b" x="20" y="270" width="190" height="62" rx="8"/><text class="t m" x="115" y="296">Composition</text><text class="s m" x="115" y="314">how to build it</text>
+<text class="l m" x="115" y="140">created by dev or Backstage</text>
+<text class="l m" x="115" y="358">both written by platform team</text>
+<rect class="g" x="250" y="30" width="250" height="340" rx="10"/><text class="t" x="266" y="54">Crossplane core</text>
+<rect class="b" x="266" y="70" width="218" height="56" rx="6"/><text class="t m" x="375" y="94">Composite controller</text><text class="s m" x="375" y="112">one per XRD, watches XRs</text>
+<rect class="b" x="266" y="160" width="218" height="96" rx="6"/><text class="t m" x="375" y="184">Function pipeline</text><text class="s m" x="375" y="206">patch-and-transform</text><text class="s m" x="375" y="224">→ KCL / Go templates / Python</text><text class="s m" x="375" y="242">→ auto-ready</text>
+<rect class="b" x="266" y="290" width="218" height="60" rx="6"/><text class="t m" x="375" y="314">Package manager</text><text class="s m" x="375" y="332">providers, functions, configs</text>
+<path class="a" d="M210 76H264"/><text class="l m" x="237" y="68">watch</text>
+<path class="a" d="M210 200H264"/>
+<path class="a" d="M210 300L264 236"/>
+<path class="a" d="M375 126V158"/><text class="l" x="385" y="146">run</text>
+<rect class="g" x="530" y="30" width="210" height="340" rx="10"/><text class="t" x="546" y="54">Composed resources</text>
+<rect class="b" x="546" y="70" width="178" height="50" rx="6"/><text class="m" x="635" y="92">FlexibleServer</text><text class="s m" x="635" y="109">Azure Postgres</text>
+<rect class="b" x="546" y="134" width="178" height="50" rx="6"/><text class="m" x="635" y="156">FirewallRule</text><text class="s m" x="635" y="173">network access</text>
+<rect class="b" x="546" y="198" width="178" height="50" rx="6"/><text class="m" x="635" y="220">Secret</text><text class="s m" x="635" y="237">connection details</text>
+<rect class="b" x="546" y="262" width="178" height="50" rx="6"/><text class="m" x="635" y="284">Any K8s object</text><text class="s m" x="635" y="301">new in v2</text>
+<text class="l m" x="635" y="345">namespaced in v2</text>
+<path class="a" d="M484 208H544"/><text class="l m" x="514" y="200">desired</text>
+<rect class="b" x="780" y="60" width="200" height="62" rx="8"/><text class="t m" x="880" y="86">Azure provider</text><text class="s m" x="880" y="104">reconciles each resource</text>
+<rect class="b" x="780" y="170" width="200" height="62" rx="8"/><text class="t m" x="880" y="196">ProviderConfig</text><text class="s m" x="880" y="214">workload identity creds</text>
+<rect class="h" x="780" y="290" width="200" height="62" rx="8"/><text class="t k m" x="880" y="316">Azure</text><text class="ks m" x="880" y="334">South Africa North</text>
+<path class="a" d="M740 94H778"/>
+<path class="a" d="M880 122V168"/><text class="l" x="890" y="150">uses</text>
+<path class="a" d="M880 232V288"/><text class="l" x="890" y="264">create / observe</text>
+</svg>
+</div>
+<figcaption>The request on the left is tiny; the right side is the full, approved implementation. Developers see the XR's schema; the platform team owns everything else and can change it without changing the API.</figcaption>
+</figure>
+
+<h3>Every component</h3>
+<table class="stack">
+<thead><tr><th>Piece</th><th>What it is</th><th>Say this</th></tr></thead>
+<tbody>
+<tr><td><b>Managed resource (MR)</b></td><td>One cloud resource as a Kubernetes object, e.g. an Azure <code>FlexibleServer</code>. Continuously reconciled: drift is corrected.</td><td>“Like Terraform resources, but always running and self-healing.”</td></tr>
+<tr><td><b>Provider</b></td><td>A controller package that knows a cloud's API. Azure providers are split into service families (network, storage, Postgres…) so you install only what you need.</td><td>“Install the Postgres provider; get Postgres CRDs.”</td></tr>
+<tr><td><b>ProviderConfig</b></td><td>Which identity and subscription a provider uses. Prefer workload identity over stored secrets.</td><td>“Credentials live with the platform, never with app teams.”</td></tr>
+<tr><td><b>CompositeResourceDefinition (XRD)</b></td><td>Defines your own API: group, kind, OpenAPI schema with enums and defaults.</td><td>“We publish a contract; the schema is the first guardrail.”</td></tr>
+<tr><td><b>Composite resource (XR)</b></td><td>An instance of your API: the developer's request.</td><td>“One small YAML file per database.”</td></tr>
+<tr><td><b>Composition</b></td><td>The implementation: a pipeline of functions that turns an XR into the resources to create. Several can exist per XRD (e.g. sandbox vs production).</td><td>“Same API, different implementations per environment.”</td></tr>
+<tr><td><b>Composition functions</b></td><td>Pluggable steps: patch-and-transform, Go templating, KCL, Python, auto-ready, or your own in Go/Python.</td><td>“Real code where YAML patching runs out of road.”</td></tr>
+<tr><td><b>Configuration package</b></td><td>XRDs + Compositions bundled as an OCI image with dependencies.</td><td>“Our platform APIs are versioned and shipped like software.”</td></tr>
+<tr><td><b>Operations</b> (v2)</td><td><code>Operation</code>, <code>CronOperation</code>, <code>WatchOperation</code>: run function pipelines for day-2 tasks such as rotations or checks.</td><td>“Not just create: also run the routine maintenance.”</td></tr>
+</tbody></table>
+
+<h3>What changed in Crossplane v2 (important if you read older tutorials)</h3>
+<ul>
+<li>XRs and managed resources are <b>namespaced by default</b>, so a team's database lives in the team's namespace and normal Kubernetes RBAC applies.</li>
+<li><b>Claims are gone</b> for new APIs: developers create the namespaced XR directly. Older v1-style cluster-scoped XRs with claims still work for backwards compatibility.</li>
+<li>Compositions can include <b>any Kubernetes resource</b> (a Deployment, a Secret, an Argo CD Application), so one XR can stand up a whole app, not only cloud infrastructure.</li>
+<li>Compositions run in <b>Pipeline mode</b> with functions. Namespaced provider API groups carry an <code>.m.</code> (e.g. <code>…azure.m.upbound.io</code>).</li>
+</ul>
+
+<div class="cols">
+<div><h3>The API you publish (XRD)</h3>
+<div class="code"><button class="cp" type="button">Copy</button><pre><code>apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: appdatabases.platform.example.io
+spec:
+  group: platform.example.io
+  names: { kind: AppDatabase, plural: appdatabases }
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [size, region]
+              properties:
+                size: { type: string, enum: [small, medium] }
+                region: { type: string }</code></pre></div>
+<h3>What a developer writes (XR)</h3>
+<div class="code"><button class="cp" type="button">Copy</button><pre><code>apiVersion: platform.example.io/v1alpha1
+kind: AppDatabase
+metadata:
+  name: orders-db
+  namespace: team-orders
+spec:
+  size: small
+  region: southafricanorth</code></pre></div></div>
+<div><h3>How it's built (Composition, trimmed)</h3>
+<div class="code"><button class="cp" type="button">Copy</button><pre><code>apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: appdatabase-azure
+spec:
+  compositeTypeRef:
+    apiVersion: platform.example.io/v1alpha1
+    kind: AppDatabase
+  mode: Pipeline
+  pipeline:
+    - step: render
+      functionRef: { name: function-patch-and-transform }
+      input:
+        apiVersion: pt.fn.crossplane.io/v1beta1
+        kind: Resources
+        resources:
+          - name: server
+            base:
+              apiVersion: dbforpostgresql.azure.m.upbound.io/v1beta1
+              kind: FlexibleServer
+              spec:
+                forProvider:
+                  version: "16"
+                  skuName: B_Standard_B1ms
+            patches:
+              - fromFieldPath: spec.region
+                toFieldPath: spec.forProvider.location
+    - step: ready
+      functionRef: { name: function-auto-ready }</code></pre></div>
+<p style="font-size:13px;color:var(--slate)">Teaching example: a real FlexibleServer also needs a resource group, admin login and network settings.</p></div>
+</div>
+<p class="note"><b>Crossplane vs Azure Dev Box:</b> they solve different problems. Dev Box gives a developer a cloud workstation; Crossplane gives teams self-service infrastructure (databases, namespaces, sandboxes) that their apps run on. Also check which Azure provider distribution you adopt (Upbound's or the community <code>crossplane-contrib</code> one) and its image-access and versioning terms before standardising.</p>
+</div></section>
+
+<!-- KYVERNO -->
+<section class="band" id="kyverno"><div class="wrap">
+<h2>Kyverno: policy as code for Kubernetes</h2>
+<p class="lede">A policy engine that sits in the Kubernetes API server's admission path. Every create or update, whether from a human, Argo CD or Crossplane, is checked against your rules before it's stored. Policies are Kubernetes resources, written in YAML with CEL expressions: no new language to learn.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1000 300" role="img" aria-label="Kubernetes admission flow with Kyverno: a request passes authentication and authorisation, then mutating admission where Kyverno can add defaults, schema validation, then validating admission where Kyverno can deny, before being stored in etcd. Kyverno runs four controllers: admission, background, reports and cleanup.">
+<rect class="b" x="10" y="40" width="140" height="70" rx="8"/><text class="t m" x="80" y="68">Request</text><text class="s m" x="80" y="86">kubectl · Argo CD · XR</text>
+<rect class="b" x="176" y="40" width="140" height="70" rx="8"/><text class="t m" x="246" y="68">AuthN + AuthZ</text><text class="s m" x="246" y="86">who, and RBAC</text>
+<rect class="h" x="342" y="40" width="140" height="70" rx="8"/><text class="t k m" x="412" y="68">Mutating</text><text class="ks m" x="412" y="86">Kyverno adds defaults</text>
+<rect class="b" x="508" y="40" width="140" height="70" rx="8"/><text class="t m" x="578" y="68">Schema check</text><text class="s m" x="578" y="86">is it valid YAML?</text>
+<rect class="h" x="674" y="40" width="140" height="70" rx="8"/><text class="t k m" x="744" y="68">Validating</text><text class="ks m" x="744" y="86">Kyverno allow / deny</text>
+<rect class="b" x="840" y="40" width="140" height="70" rx="8"/><text class="t m" x="910" y="68">etcd</text><text class="s m" x="910" y="86">stored, then acted on</text>
+<path class="a" d="M150 75H174"/><path class="a" d="M316 75H340"/><path class="a" d="M482 75H506"/><path class="a" d="M648 75H672"/><path class="a" d="M814 75H838"/>
+<rect class="g" x="176" y="150" width="654" height="140" rx="10"/>
+<rect class="b" x="190" y="166" width="145" height="64" rx="6"/><text class="t m" x="262" y="192">Admission ctrl</text><text class="s m" x="262" y="210">webhooks, live checks</text>
+<rect class="b" x="350" y="166" width="145" height="64" rx="6"/><text class="t m" x="422" y="192">Background ctrl</text><text class="s m" x="422" y="210">generate, mutate existing</text>
+<rect class="b" x="510" y="166" width="145" height="64" rx="6"/><text class="t m" x="582" y="192">Reports ctrl</text><text class="s m" x="582" y="210">PolicyReports</text>
+<rect class="b" x="670" y="166" width="145" height="64" rx="6"/><text class="t m" x="742" y="192">Cleanup ctrl</text><text class="s m" x="742" y="210">TTL, DeletingPolicy</text>
+<text class="t" x="190" y="270">Kyverno in the cluster</text><text class="s" x="360" y="270">four controllers, scaled independently</text>
+<path class="ad" d="M412 110L280 164"/><path class="ad" d="M744 110L300 164"/><text class="l" x="420" y="134">webhook calls</text>
+</svg>
+</div>
+<figcaption>Kyverno hooks the two highlighted admission phases. Because Argo CD and Crossplane write through the same API server, one set of policies governs humans, pipelines and platform controllers alike.</figcaption>
+</figure>
+
+<h3>What a policy can do</h3>
+<table class="stack">
+<thead><tr><th>Capability</th><th>Policy type (CEL, v1)</th><th>Example in a bank</th></tr></thead>
+<tbody>
+<tr><td><b>Validate</b></td><td><code>ValidatingPolicy</code></td><td>Deny resources outside South Africa or EU regions; require <code>owner</code> and <code>cost-centre</code> labels; block privileged pods.</td></tr>
+<tr><td><b>Mutate</b></td><td><code>MutatingPolicy</code></td><td>Inject default resource limits, tolerations, or the approved image registry prefix.</td></tr>
+<tr><td><b>Generate</b></td><td><code>GeneratingPolicy</code></td><td>When a team namespace appears, create its NetworkPolicy, quota and RoleBindings.</td></tr>
+<tr><td><b>Verify images</b></td><td><code>ImageValidatingPolicy</code></td><td>Only run images signed by your CI (Cosign / Notary) and pulled from Nexus.</td></tr>
+<tr><td><b>Clean up</b></td><td><code>DeletingPolicy</code></td><td>Delete sandbox namespaces older than 7 days.</td></tr>
+<tr><td><b>Exceptions</b></td><td><code>PolicyException</code></td><td>Time-boxed, reviewed waivers instead of disabling a rule.</td></tr>
+</tbody></table>
+<ul>
+<li><b>Two generations of policy.</b> The original <code>ClusterPolicy</code>/<code>Policy</code> (YAML patterns) still works. The CEL-based types above were introduced from 1.14, became the recommended model in 1.16 and reached v1 in 1.17, with <i>Namespaced…</i> variants so teams can own policies in their namespace. Start new work on the CEL types.</li>
+<li><b>Audit before Enforce.</b> Roll a policy out with <code>validationActions: [Audit]</code>, read the PolicyReports, then switch to <code>[Deny]</code>.</li>
+<li><b>Shift left.</b> The Kyverno CLI runs the same policies in CI against rendered manifests, so a PR fails before Argo CD ever sees it.</li>
+<li><b>Native compatibility.</b> A ValidatingPolicy can be compiled into a Kubernetes <code>ValidatingAdmissionPolicy</code> so the API server evaluates it in-process.</li>
+</ul>
+<h3>Data residency as a policy</h3>
+<div class="code"><button class="cp" type="button">Copy</button><pre><code>apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: restrict-database-regions
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [platform.example.io]
+        apiVersions: ['*']
+        operations: [CREATE, UPDATE]
+        resources: [appdatabases]
+  validations:
+    - expression: >-
+        object.spec.region in
+        ['southafricanorth', 'southafricawest', 'westeurope', 'northeurope']
+      message: Databases must be created in South Africa or EU regions.</code></pre></div>
+<p>This is the slide that sells the platform to risk: the residency rule is enforced on the Crossplane API itself, so no template, script or human can create a database in the wrong region.</p>
+</div></section>
+
+<!-- END TO END -->
+<section class="band alt" id="end-to-end"><div class="wrap">
+<h2>End-to-end: “I need a new service with a sandbox database”</h2>
+<p>The sequence to walk through live. Twelve steps, one human action.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1000 570" role="img" aria-label="Sequence across Developer, Backstage, GitHub, Argo CD, Kubernetes with Kyverno, Crossplane and Azure: the developer picks a template; Backstage creates a repo and a pull request; CI builds and scans; merging triggers Argo CD, which applies manifests; Kyverno checks them; Crossplane creates Postgres in Azure; the connection secret lands in the team namespace and status shows in Backstage.">
+<g>
+<rect class="b" x="8" y="10" width="124" height="40" rx="6"/><text class="t m" x="70" y="35">Developer</text>
+<rect class="h" x="148" y="10" width="124" height="40" rx="6"/><text class="t k m" x="210" y="35">Backstage</text>
+<rect class="b" x="288" y="10" width="124" height="40" rx="6"/><text class="t m" x="350" y="35">GitHub</text>
+<rect class="b" x="428" y="10" width="124" height="40" rx="6"/><text class="t m" x="490" y="35">Argo CD</text>
+<rect class="b" x="568" y="10" width="124" height="40" rx="6"/><text class="t m" x="630" y="35">K8s + Kyverno</text>
+<rect class="b" x="708" y="10" width="124" height="40" rx="6"/><text class="t m" x="770" y="35">Crossplane</text>
+<rect class="b" x="848" y="10" width="124" height="40" rx="6"/><text class="t m" x="910" y="35">Azure</text>
+</g>
+<g class="ln"><line class="ln" x1="70" y1="50" x2="70" y2="555"/><line class="ln" x1="210" y1="50" x2="210" y2="555"/><line class="ln" x1="350" y1="50" x2="350" y2="555"/><line class="ln" x1="490" y1="50" x2="490" y2="555"/><line class="ln" x1="630" y1="50" x2="630" y2="555"/><line class="ln" x1="770" y1="50" x2="770" y2="555"/><line class="ln" x1="910" y1="50" x2="910" y2="555"/></g>
+<path class="a" d="M70 88H207"/><text class="m" x="140" y="80">1 picks template</text>
+<path class="a" d="M210 128H347"/><text class="m" x="280" y="120">2 creates app repo</text>
+<path class="a" d="M210 168H347"/><text class="m" x="280" y="160">3 PR: XR + Argo App</text>
+<rect class="b" x="285" y="186" width="130" height="40" rx="6"/><text class="s m" x="350" y="202">4 CI: build, Sonar,</text><text class="s m" x="350" y="218">image → Nexus</text>
+<path class="a" d="M350 256H487"/><text class="m" x="420" y="248">5 merge → webhook</text>
+<path class="a" d="M490 296H627"/><text class="m" x="560" y="288">6 applies manifests</text>
+<rect class="h" x="560" y="314" width="140" height="40" rx="6"/><text class="ks m" x="630" y="330">7 Kyverno: region,</text><text class="ks m" x="630" y="346">labels, limits ✓</text>
+<path class="a" d="M630 384H767"/><text class="m" x="700" y="376">8 XR admitted</text>
+<path class="a" d="M770 424H907"/><text class="m" x="840" y="416">9 create Postgres</text>
+<path class="ad" d="M910 464H773"/><text class="m" x="840" y="456">10 ready + creds</text>
+<path class="ad" d="M770 504H633"/><text class="m" x="700" y="496">11 Secret in ns</text>
+<path class="ad" d="M630 544H213"/><text class="m" x="420" y="536">12 status via Kubernetes + Argo CD plugins</text>
+</svg>
+</div>
+<figcaption>Solid arrows are requests; dashed arrows are results flowing back. Note the yellow lanes: Backstage starts it, Kyverno is the gate everything passes through. If step 7 fails, the PR's Argo CD app shows the denial message and nothing is created.</figcaption>
+</figure>
+<div class="cols">
+<div><h3>Who owns what</h3>
+<ul><li><b>Platform team:</b> templates, XRDs and Compositions, Kyverno policies, AppProjects, cluster bootstrap (app-of-apps).</li>
+<li><b>Product teams:</b> their repos, <code>catalog-info.yaml</code>, XR instances, their Argo CD Applications inside their AppProject.</li>
+<li><b>Security &amp; risk:</b> review policy changes by PR; read PolicyReports.</li></ul></div>
+<div><h3>Defence in depth, in one breath</h3>
+<ul><li>Git branch protection and CODEOWNERS on config repos.</li>
+<li>XRD schema rejects nonsense (only <i>small</i> or <i>medium</i>).</li>
+<li>AppProject limits where a team can deploy.</li>
+<li>Kyverno enforces rules nobody can bypass, including the platform's own controllers.</li>
+<li>Argo CD self-heal undoes manual drift.</li></ul></div>
+</div>
+</div></section>
+
+<!-- FAQ -->
+<style>
+details{border-bottom:1px solid var(--line);padding:4px 0}summary{cursor:pointer;font-weight:700;padding:12px 0;min-height:44px;list-style-position:outside}summary:focus-visible{outline:2px solid var(--ink)}
+details p{margin:0 0 14px}
+</style>
+<section class="band" id="faq"><div class="wrap">
+<h2>Tough questions you'll get, and fair answers</h2>
+<details><summary>Why Argo CD and not Flux?</summary><p>Both are mature, CNCF-graduated GitOps engines built on the same reconcile-from-Git idea. Argo CD's case: a strong web UI developers actually open, hub-and-spoke multi-cluster management, ApplicationSets and a large plugin ecosystem (including Backstage). Flux's case: lighter, fully controller- and CLI-driven, composes cleanly with other Kubernetes tooling. Teams that want a central UI and multi-tenancy controls usually pick Argo CD.</p></details>
+<details><summary>Why Crossplane and not Terraform?</summary><p>Crossplane's case: it reconciles continuously (drift is fixed, not just detected), uses Kubernetes RBAC, GitOps and Kyverno for infrastructure exactly as for apps, and lets you publish small, opinionated APIs instead of exposing raw modules. Terraform/OpenTofu's case: a far larger provider and module ecosystem, a familiar plan/apply review step, and skills most engineers already have. Many platforms use both: Terraform for foundations (landing zones, networks, clusters) and Crossplane for self-service resources teams request daily.</p></details>
+<details><summary>Why Kyverno and not OPA Gatekeeper, or just built-in Kubernetes policies?</summary><p>Kyverno's case: policies are Kubernetes resources with CEL, it can mutate, generate, verify images and clean up, not just validate, and it reports results as PolicyReports. Gatekeeper's case: Rego and OPA are reusable well beyond Kubernetes (APIs, Terraform plans). Built-in ValidatingAdmissionPolicy covers simple validation with no extra component; Kyverno can even generate those for you.</p></details>
+<details><summary>Isn't Backstage expensive to own?</summary><p>Yes, it's a framework, not a product: plan for a few engineers who can write TypeScript, monthly upgrades and plugin maintenance. The alternatives are managed Backstage offerings and commercial portals, which trade build effort for licence cost, vendor lock-in and, for a bank, a hosting and data residency review. That's exactly the build-vs-buy checkpoint to make explicit in the roadmap.</p></details>
+<details><summary>What about secrets?</summary><p>None of the four is a secrets manager. The usual pattern on Azure is Key Vault plus workload identity, with the External Secrets Operator or the Key Vault CSI driver syncing values into namespaces. Crossplane can write connection details into a Secret; Kyverno can enforce that pods only reference approved secret stores.</p></details>
+<details><summary>Can Argo CD and Crossplane fight each other?</summary><p>They cooperate if you draw the line clearly: Argo CD owns the XR manifest (what the team asked for); Crossplane owns the composed cloud resources (how it's built). Add an Argo CD health check for your XR kinds so the app only shows Healthy when the database is actually ready.</p></details>
+<details><summary>What does “done” look like? How do we measure it?</summary><p>Pick a few numbers before launch: time to first commit for a new joiner, lead time from idea to a running sandbox, share of services in the catalog with an owner, deployment frequency and change failure rate (DORA), and policy violations caught in Audit vs Enforce. The CNCF platform engineering maturity model is a good frame for the conversation.</p></details>
+</div></section>
+
+<!-- RESOURCES -->
+<section class="band alt" id="resources"><div class="wrap">
+<h2>Learn more: a two-week path</h2>
+<div class="cols">
+<div><h3>Hands-on first</h3><ol>
+<li>Click through the public <a href="https://demo.backstage.io">Backstage demo</a> for catalog, templates and TechDocs.</li>
+<li>Run <a href="https://cnoe.io">CNOE's idpbuilder</a>: it spins up Backstage, Argo CD and friends locally in kind, wired together.</li>
+<li>Write a policy in the <a href="https://playground.kyverno.io">Kyverno Playground</a>, then browse the <a href="https://kyverno.io/policies/">policy library</a>.</li>
+<li>Follow Crossplane's <a href="https://docs.crossplane.io/latest/whats-crossplane/">What's Crossplane</a> and get-started guides, then build the <code>AppDatabase</code> above against a sandbox subscription.</li>
+</ol></div>
+<div><h3>Reference</h3><ul>
+<li><a href="https://backstage.io/docs/overview/what-is-backstage">Backstage docs</a> · <a href="https://backstage.io/docs/features/software-catalog/descriptor-format">catalog descriptor format</a> · <a href="https://backstage.io/docs/features/software-templates/">Software Templates</a></li>
+<li><a href="https://argo-cd.readthedocs.io/en/stable/">Argo CD docs</a> · <a href="https://argo-cd.readthedocs.io/en/stable/operator-manual/architecture/">architecture</a> · <a href="https://argo-cd.readthedocs.io/en/stable/operator-manual/applicationset/">ApplicationSets</a></li>
+<li><a href="https://docs.crossplane.io/latest/whats-new/">Crossplane v2: what's new</a> · <a href="https://marketplace.upbound.io">provider and function marketplace</a></li>
+<li><a href="https://kyverno.io/docs/">Kyverno docs</a> · <a href="https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/">Kubernetes admission controllers</a></li>
+</ul>
+<h3>The “why” behind platforms</h3><ul>
+<li><a href="https://tag-app-delivery.cncf.io/whitepapers/platforms/">CNCF Platforms white paper</a> and <a href="https://tag-app-delivery.cncf.io/whitepapers/platform-eng-maturity-model/">Platform Engineering Maturity Model</a></li>
+<li><a href="https://teamtopologies.com/book">Team Topologies</a>: the platform-team model in one book</li>
+<li><a href="https://internaldeveloperplatform.org">internaldeveloperplatform.org</a>: vendor-neutral IDP reference</li>
+</ul></div>
+</div>
+<p style="font-size:13px;color:var(--slate);margin-top:28px">Version details reflect the projects' public releases as of December 2026: Backstage 1.5x with the New Frontend System 1.0, Argo CD 3.x, Crossplane 2.x, Kyverno 1.17+ CEL policies. Check release notes before you present specific version numbers.</p>
+</div></section>
+
+<script>
+{
+  for (const b of document.querySelectorAll('.cp')) {
+    b.addEventListener('click', async () => {
+      const code = b.parentElement.querySelector('code').textContent;
+      try { await navigator.clipboard.writeText(code); b.textContent = 'Copied'; }
+      catch (e) { b.textContent = 'Select & copy'; }
+      setTimeout(() => { b.textContent = 'Copy'; }, 1600);
+    });
+  }
+}
+</script>
+</body>
+</html>
