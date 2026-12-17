@@ -1,0 +1,60 @@
+# Checks the ESQL files in this repository with the ESQL plugin's rules and sends the findings
+# to SonarCloud as an external analyzer report, using the SonarCloud pipeline tasks and an
+# existing SonarCloud service connection.
+#
+# Expects in the repository:
+#   azure-pipelines.yml   this file, in the root
+#   tools/esql-scan/      run-scan.sh, esql-scan.jar and esql-plugin-3.5.0.jar
+#
+# Needs an agent with Java 11 or later, and the SonarCloud extension installed in the
+# Azure DevOps organization. The extension brings its own scanner.
+
+trigger:
+  branches:
+    include:
+      - main
+
+# Pull requests: a YAML 'pr:' trigger works for GitHub and Bitbucket Cloud only. For Azure Repos,
+# add this pipeline as a Build validation policy on the target branch instead.
+# pr:
+#   branches:
+#     include:
+#       - main
+
+pool:
+  name: 'YOUR-BUILD-SERVER-POOL'
+
+variables:
+  esqlReport: $(Build.ArtifactStagingDirectory)/esql-generic-issues.json
+
+steps:
+  - checkout: self
+    fetchDepth: 0                      # SonarCloud needs the full git history
+
+  - task: SonarCloudPrepare@4
+    displayName: Prepare SonarCloud analysis
+    inputs:
+      SonarCloud: 'YOUR-SERVICE-CONNECTION-NAME'
+      organization: 'YOUR-SONARCLOUD-ORG-KEY'
+      scannerMode: 'cli'
+      configMode: 'manual'
+      cliProjectKey: 'YOUR-SONARCLOUD-PROJECT-KEY'
+      cliSources: '.'
+      extraProperties: |
+        sonar.externalIssuesReportPaths=$(esqlReport)
+
+  - bash: bash tools/esql-scan/run-scan.sh
+    displayName: ESQL scan
+
+  - task: SonarCloudAnalyze@4
+    displayName: Run SonarCloud analysis
+
+  - task: SonarCloudPublish@4
+    displayName: Publish the quality gate result
+    inputs:
+      pollingTimeoutSec: '300'
+
+  - publish: $(esqlReport)
+    artifact: esql-generic-issues
+    displayName: Keep the ESQL report as a build artifact
+    condition: succeededOrFailed()
