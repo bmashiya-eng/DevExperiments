@@ -1,0 +1,63 @@
+# Example Azure DevOps pipeline: scan ESQL with the esql-plugin checks (no SonarQube server needed),
+# then hand the Generic Issue report to SonarCloud as an external analyzer report.
+# Works on Windows and Linux agents. Needs a JDK 11+ (installed by the first step).
+# Layout expected in the repo:  tools/esql-scanner/{src,stubs,lib/esql-plugin-3.5.0.jar,manifest.txt,sources.txt}
+
+trigger:
+  - main
+
+pool:
+  vmImage: ubuntu-latest        # or your own Windows/Linux agent pool
+
+variables:
+  scannerDir: $(Build.SourcesDirectory)/tools/esql-scanner
+  esqlReport: $(Build.ArtifactStagingDirectory)/esql-generic-issues.json
+
+steps:
+  - task: JavaToolInstaller@0
+    displayName: Use JDK 17
+    inputs:
+      versionSpec: '17'
+      jdkArchitectureOption: x64
+      jdkSourceOption: PreInstalled
+
+  # 1) Build the small scanner launcher (one source file + a few API stand-ins)
+  - script: |
+      javac -nowarn -d build/classes -cp lib/esql-plugin-3.5.0.jar @sources.txt
+      jar cfm lib/esql-scan.jar manifest.txt -C build/classes .
+    displayName: Build ESQL scanner
+    workingDirectory: $(scannerDir)
+
+  # 2) Run the ESQL checks -> Sonar Generic Issue JSON
+  - script: >
+      java -jar lib/esql-scan.jar
+      --src "$(Build.SourcesDirectory)"
+      --base-dir "$(Build.SourcesDirectory)"
+      --out "$(esqlReport)"
+      --profile sonar-way
+    displayName: Scan ESQL
+    workingDirectory: $(scannerDir)
+
+  # 3) SonarCloud analysis, importing the report
+  - task: SonarCloudPrepare@3        # use the version you already have in your pipelines
+    inputs:
+      SonarCloud: 'YOUR-SONARCLOUD-SERVICE-CONNECTION'
+      organization: 'YOUR-ORG'
+      scannerMode: 'cli'
+      configMode: 'manual'
+      cliProjectKey: 'YOUR-PROJECT-KEY'
+      cliProjectName: 'YOUR-PROJECT-NAME'
+      cliSources: '.'
+      extraProperties: |
+        sonar.externalIssuesReportPaths=$(esqlReport)
+
+  - task: SonarCloudAnalyze@3
+
+  - task: SonarCloudPublish@3
+    inputs:
+      pollingTimeoutSec: '300'
+
+  - publish: $(esqlReport)
+    artifact: esql-generic-issues
+    displayName: Keep the ESQL report as a build artifact
+    condition: always()
